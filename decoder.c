@@ -16,7 +16,7 @@ void decode_S(unsigned int inst) {
 	unsigned int final_imm = imm11_5 << 5 | imm4_0;
 
     // To avoid negative number issues, shift bit 11 to the position of bit 31 so that the right shift automatically fills the upper bits with the sign bit (MSB)
-	uint32_t signed_imm = (int)final_imm;
+	int32_t signed_imm = (int)final_imm;
 	signed_imm = signed_imm << (32 - 12);
 	signed_imm = signed_imm >> (32 - 12);
 
@@ -62,7 +62,7 @@ void decode_SB(unsigned int inst) {
 	unsigned int final_imm = (imm12 << 12) | ( imm11 << 11) | (imm10_5 << 5) | (imm4_1 << 1) | 0;
 
 	// Propagate the sign bit (bit 12) to all 32 bits by shifting left 19 bits to put the sign bit at MSB, then shift right to fill the empty space with the sign
-	uint32_t signed_imm = (int)final_imm;
+	int32_t signed_imm = (int)final_imm;
 	signed_imm = signed_imm << (32 - 13);
 	signed_imm = signed_imm >> (32 - 13);
 
