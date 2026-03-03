@@ -1,5 +1,15 @@
 #include <stdio.h>
 #include <stdint.h>
+#include <string.h>
+
+const uint32_t opcode_mask = 0b00000000000000000000000001111111;
+const uint32_t rd_mask =     0b0000000000000000000011111;
+const uint32_t funct3_mask = 0b00000000000000000111;
+const uint32_t rs1_mask =    0b00000000000011111;
+const uint32_t rs2_mask =    0b000000011111;
+const uint32_t funct7_mask = 0b11111110000000000000000000000000;
+const uint32_t imm11_0_mask =0b11111111111100000000000000000000;
+const uint32_t imm_uj_mask = 0b11111111111111111111000000000000;
 
 void decode_S(unsigned int inst) {
 
@@ -97,6 +107,7 @@ int main() {
 	char buffer[33];
 	unsigned int inst = 0;
 	unsigned int opcode;
+	const char* instName;
 
 	printf("Enter an instruction: ");
 	scanf("%32s", buffer);
@@ -111,15 +122,129 @@ int main() {
 			inst = inst | 1;
         }
     }
-	
-	opcode = inst & 0x7f;
-	
 
-	if (opcode == 0x23) {
+	opcode = inst & 0x7f;
+	uint16_t rd = (inst >> 7) & rd_mask;
+	uint16_t funct3 = (inst >> 12) & funct3_mask;
+	uint16_t rs1 = (inst >> 15) & rs1_mask;
+	uint16_t rs2 = (inst >> 20) & rs2_mask;
+	uint16_t funct7 = inst >> 25;
+	uint16_t imm11_0 = inst >> 20;
+	
+	if (opcode == 0x33) {
+		switch(funct3) {
+			case 0:
+				if(funct7 == 0x20) { instName = "sub"; }
+				else { instName = "add"; }
+				break;
+			case 1:
+				instName = "sll";
+				break;
+			case 2:
+				instName = "slt";
+				break;
+			case 3:
+				instName = "sltu";
+				break;
+			case 4:
+				instName = "xor";
+				break;
+			case 5:
+				if(funct7 == 0x20) { instName = "sra"; }
+				else { instName = "srl"; }
+				break;
+			case 6:
+				instName = "or";
+				break;
+			case 7:
+				instName = "and";
+				break;
+		}
+		printf("Instruction Type: R\n");
+		printf("Operation: %s\n", instName);
+		printf("Rs1: x%d\n", rs1);
+		printf("Rs2: x%d\n", rs2);
+		printf("Rd: x%d\n", rd);
+		printf("Funct3: %d\n", funct3);
+		printf("Funct7: %d\n", funct7);
+	}
+	else if (opcode == 0x13 || opcode == 0x03) {
+		switch(opcode) {
+			case 0x03:
+				switch(funct3){
+					case 0:
+						instName = "lb";
+						break;
+					case 1:
+						instName = "lh";
+						break;
+					case 2:
+						instName = "lw";
+						break;
+				}
+				break;
+			case 0x13:
+				switch(funct3) {
+					case 0:
+						if(funct7 == 0x20) { instName = "sub"; }
+						else { instName = "addi"; }
+						break;
+					case 1:
+						instName = "slli";
+						break;
+					case 2:
+						instName = "slti";
+						break;
+					case 3:
+						instName = "sltiu";
+						break;
+					case 4:
+						instName = "xori";
+						break;
+					case 5:
+						if(funct7 == 0x20) { instName = "srai"; }
+						else { instName = "srli"; }
+						break;
+					case 6:
+						instName = "ori";
+						break;
+					case 7:
+						instName = "andi";
+						break;
+				}
+			break;
+		}
+		printf("Instruction Type: I\n");
+		printf("Operation: %s\n", instName);
+		printf("Rs1: x%d\n", rs1);
+		printf("Rd: x%d\n", rd);
+		printf("Immediate: %d (or 0x%X)\n", imm11_0, imm11_0);
+	}
+	else if (opcode == 0x23) {
 		decode_S(inst);
 	}
 	else if(opcode == 0x63) {
 		decode_SB(inst);
+	}
+	else if (opcode == 0x6f) {
+		uint32_t imm = 0;
+		uint32_t imm_uj = inst >> 12;
+		//printf("%b\n", imm_uj);
+		imm = ((imm_uj & 0b11111111) << 12);
+		//printf("%b\n", imm);
+		imm += ((imm_uj & 0b100000000) << 3);
+		//printf("%b\n", imm);
+		imm += ((imm_uj & 0b1111111111000000000) >> 8);
+		//printf("%b\n", imm);
+		imm += (imm_uj & 0b10000000000000000000);
+		//printf("%b\n", imm);
+		//ex 00000000101000000000 = 10 or 0xA
+		//imm[20,10:1,11,19:12]
+		printf("Instruction Type: UJ\n");
+		printf("Operation: jal\n");
+		printf("Rd: x%d\n", rd);
+		printf("Immediate: %d (or 0x%X)\n", imm, imm);
+		//printf("Immediate: %b (or 0x%X)\n", imm, imm);
 	}
 
 	return 0;
