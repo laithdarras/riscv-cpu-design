@@ -38,7 +38,7 @@ void decode_S(unsigned int inst) {
 
 	printf("Rs1: x%u\n", rs1);
 	printf("Rs2: x%u\n", rs2);
-	printf("Immediate: %d\n", signed_imm);
+	printf("Immediate: %d (or 0x%03x)\n", signed_imm, (signed_imm & 0xfff));
 
 }
 
