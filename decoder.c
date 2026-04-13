@@ -2,6 +2,16 @@
 #include <stdint.h>
 #include <string.h>
 
+// Global variables
+int pc = 0;
+int next_pc = 0;
+int branch_target = 0;
+int alu_zero = 0;
+int total_clock_cycles = 0;
+int rf[32] = { 0 };
+
+void Writeback(int rd, int value);	// fwd declaration
+
 const uint32_t opcode_mask = 0b00000000000000000000000001111111;
 const uint32_t rd_mask =     0b0000000000000000000011111;
 const uint32_t funct3_mask = 0b00000000000000000111;
@@ -100,6 +110,27 @@ void decode_SB(unsigned int inst) {
 	printf("Rs2: x%u\n", rs2);
 	printf("Immediate: %d\n", signed_imm);
 
+}
+
+// Memory stage
+void Mem(int alu_result, int rd, int rs2, int memrd, int memwr) {
+    static int d_mem[32] = { 0 };
+
+    // sw
+    if (memwr) {
+        d_mem[alu_result / 4] = rs2;
+    }
+
+    // lw
+    if (memrd) {
+        Writeback(rd, d_mem[alu_result / 4]);
+    }
+}
+
+// Writeback stage
+void Writeback(int rd, int value) {
+	rf[rd] = value;
+	total_clock_cycles++;
 }
 
 int main() {
