@@ -10,7 +10,9 @@ int alu_zero = 0;
 int total_clock_cycles = 0;
 int rf[32] = { 0 };
 
-void Writeback(int rd, int value);	// fwd declaration
+// Forward declarations
+void Mem(int alu_result, int rd, int rs2, int memrd, int memwr);
+void Writeback(int rd, int value);
 
 const uint32_t opcode_mask = 0b00000000000000000000000001111111;
 const uint32_t rd_mask =     0b0000000000000000000011111;
@@ -20,6 +22,76 @@ const uint32_t rs2_mask =    0b000000011111;
 const uint32_t funct7_mask = 0b11111110000000000000000000000000;
 const uint32_t imm11_0_mask =0b11111111111100000000000000000000;
 const uint32_t imm_uj_mask = 0b11111111111111111111000000000000;
+
+// Execute stage
+void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr, int value) {
+	
+	// mux logic to determine if second operand should be a 2nd reg or an imm
+	int second_operand;
+	if (alu_src == 0) {
+		second_operand = rs2;
+	} else {
+		second_operand = imm;
+	}
+
+
+	// alu computation of two operands based on the alu_ctrl signal
+	int alu_result;
+	switch(alu_ctrl) {
+		case 0x0:	// ctrl code AND
+			alu_result = rs1 & second_operand;
+			break;
+
+		case 0x1:	// ctrl code OR
+			alu_result = rs1 | second_operand;
+			break;
+
+		case 0x2:	// ctrl code add for lw/sw
+			alu_result = rs1 + second_operand;
+			break;
+
+		case 0x6:	// ctrl code subtract for beq
+			alu_result = rs1 - second_operand;
+			break;
+	}
+
+	// alu_zero update
+	if (alu_result == 0) {
+		alu_zero = 1;
+	} else {
+		alu_zero = 0;
+	}
+
+	branch_target = (imm << 1) + next_pc;	// branch target calculation
+
+	if (memrd || memwr) {
+		Mem(alu_result, rd, rs2, memrd, memwr); 	// lw/sw calls Mem stage
+	} else {
+		Writeback(rd, alu_result);	// R-type and others call Writeback stage
+	}
+
+}
+
+// Memory stage
+void Mem(int alu_result, int rd, int rs2, int memrd, int memwr) {
+    static int d_mem[32] = { 0 };
+
+    // sw
+    if (memwr) {
+        d_mem[alu_result / 4] = rs2;
+    }
+
+    // lw
+    if (memrd) {
+        Writeback(rd, d_mem[alu_result / 4]);
+    }
+}
+
+// Writeback stage
+void Writeback(int rd, int value) {
+	rf[rd] = value;
+	total_clock_cycles++;
+}
 
 void decode_S(unsigned int inst) {
 
@@ -109,28 +181,6 @@ void decode_SB(unsigned int inst) {
 	printf("Rs1: x%u\n", rs1);
 	printf("Rs2: x%u\n", rs2);
 	printf("Immediate: %d\n", signed_imm);
-
-}
-
-// Memory stage
-void Mem(int alu_result, int rd, int rs2, int memrd, int memwr) {
-    static int d_mem[32] = { 0 };
-
-    // sw
-    if (memwr) {
-        d_mem[alu_result / 4] = rs2;
-    }
-
-    // lw
-    if (memrd) {
-        Writeback(rd, d_mem[alu_result / 4]);
-    }
-}
-
-// Writeback stage
-void Writeback(int rd, int value) {
-	rf[rd] = value;
-	total_clock_cycles++;
 }
 
 int main() {
@@ -277,6 +327,22 @@ int main() {
 		printf("Immediate: %d (or 0x%X)\n", imm, imm);
 		//printf("Immediate: %b (or 0x%X)\n", imm, imm);
 	}
+
+	// rf[1] = 1;
+	// rf[2] = 2;
+
+	// Execute(0x2, 0, 3, rf[1], rf[2], 0, 0, 0, 0);
+	
+	// printf("x3 = %d\n", rf[3]);	// should be 3
+	// printf("cycles: %d\n", total_clock_cycles);	// should be 1
+
+	rf[1] = 1;
+	rf[2] = 2;
+
+	Execute(0x2, 1, 2, rf[1], rf[2], 4, 0, 1, 0);
+
+	Execute(0x2, 1, 2, rf[1], 0, 4, 1, 0, 0);
+	printf("x2 = %d\n", rf[2]);	// stores 2 then loads 2
 
 	return 0;
 }
