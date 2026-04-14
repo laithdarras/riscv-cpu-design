@@ -2,12 +2,16 @@
 #include <stdint.h>
 #include <string.h>
 
+unsigned int fetch(FILE* file, int branch_target);
 void decode(unsigned int inst);
 void decode_R(unsigned int inst);
 void decode_I(unsigned int inst);
 void decode_S(unsigned int inst);
 void decode_SB(unsigned int inst);
 void decode_UJ(unsigned int inst);
+void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr, int value);
+void Mem(int alu_result, int rd, int rs2, int memrd, int memwr);
+void Writeback(int rd, int value);
 
 const uint32_t opcode_mask = 0b00000000000000000000000001111111;
 const uint32_t rd_mask =     0b0000000000000000000011111;
@@ -20,7 +24,10 @@ const uint32_t imm_uj_mask = 0b11111111111111111111000000000000;
 
 uint32_t pc = 0;
 uint32_t next_pc = 0;
-uint32_t rf[32];
+uint32_t branch_target = 0;
+uint32_t alu_zero = 0;
+uint32_t total_clock_cycles = 0;
+uint32_t rf[32] = { 0 };
 
 unsigned int fetch(FILE* file, int branch_target) {
 	char line[33];//extra char for null terminator (?)
@@ -305,6 +312,74 @@ void decode(uint32_t inst) {
 	return;
 }
 
+void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr, int value) {
+	
+	// mux logic to determine if second operand should be a 2nd reg or an imm
+	int second_operand;
+	if (alu_src == 0) {
+		second_operand = rs2;
+	} else {
+		second_operand = imm;
+	}
+
+
+	// alu computation of two operands based on the alu_ctrl signal
+	int alu_result;
+	switch(alu_ctrl) {
+		case 0x0:	// ctrl code AND
+			alu_result = rs1 & second_operand;
+			break;
+
+		case 0x1:	// ctrl code OR
+			alu_result = rs1 | second_operand;
+			break;
+
+		case 0x2:	// ctrl code add for lw/sw
+			alu_result = rs1 + second_operand;
+			break;
+
+		case 0x6:	// ctrl code subtract for beq
+			alu_result = rs1 - second_operand;
+			break;
+	}
+
+	// alu_zero update
+	if (alu_result == 0) {
+		alu_zero = 1;
+	} else {
+		alu_zero = 0;
+	}
+
+	branch_target = (imm << 1) + next_pc;	// branch target calculation
+
+	if (memrd || memwr) {
+		Mem(alu_result, rd, rs2, memrd, memwr); 	// lw/sw calls Mem stage
+	} else {
+		Writeback(rd, alu_result);	// R-type and others call Writeback stage
+	}
+
+}
+
+void Mem(int alu_result, int rd, int rs2, int memrd, int memwr) {
+    static int d_mem[32] = { 0 };
+
+    // sw
+    if (memwr) {
+        d_mem[alu_result / 4] = rs2;
+    }
+
+    // lw
+    if (memrd) {
+        Writeback(rd, d_mem[alu_result / 4]);
+    }
+}
+
+// Writeback stage
+void Writeback(int rd, int value) {
+	rf[rd] = value;
+	total_clock_cycles++;
+}
+
 int main() {
 
 	char buffer[33];
@@ -330,12 +405,6 @@ int main() {
 	FILE* file = fopen(filename, "r");
 
 	opcode = inst & 0x7f;
-	uint16_t rd = (inst >> 7) & rd_mask;
-	uint16_t funct3 = (inst >> 12) & funct3_mask;
-	uint16_t rs1 = (inst >> 15) & rs1_mask;
-	uint16_t rs2 = (inst >> 20) & rs2_mask;
-	uint16_t funct7 = inst >> 25;
-	uint16_t imm11_0 = inst >> 20;
 	
 	if (opcode == 0x33) {
 		decode_R(inst);
@@ -353,9 +422,6 @@ int main() {
 		decode_UJ(inst);
 	}
 
-	fetch(file, 0);
-	fetch(file, 0);
-
-	return 0;
 	fclose(file);
+	return 0;
 }
