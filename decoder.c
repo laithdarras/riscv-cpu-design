@@ -89,7 +89,7 @@ void decode_S(unsigned int inst) {
 		
 		case 0x2:
 			printf("Operation: sw\n");
-			Execute(2, 0, 0, rs1, rs2, signed_imm, 0, 1, 0);
+			Execute(2, 0, 0, rf[rs1], rf[rs2], signed_imm, 0, 1, 0);
 			break;
 	}
 
@@ -127,7 +127,7 @@ void decode_SB(unsigned int inst) {
 	switch(funct3) {
 		case 0x0: 
 			printf("Operation: beq\n");
-			Execute(6, 0, 0, rs1, rs2, signed_imm, 0, 0, 0);
+			Execute(6, 0, 0, rf[rs1], rf[rs2], signed_imm, 0, 0, 0);
 			break;
 
 		case 0x1: 
@@ -158,10 +158,10 @@ void decode_R(unsigned int inst) {
 	switch(funct3) {
 		case 0:
 			if(funct7 == 0x20) { instName = "sub"; 
-				Execute(6, 0, rd, rs1, rs2, 0, 0, 0, 0);
+				Execute(6, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
 			}
 			else { instName = "add"; 
-				Execute(2, 0, rd, rs1, rs2, 0, 0, 0, 0);
+				Execute(2, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
 			}
 			break;
 		case 1:
@@ -182,11 +182,11 @@ void decode_R(unsigned int inst) {
 			break;
 		case 6:
 			instName = "or";
-			Execute(1, 0, rd, rs1, rs2, 0, 0, 0, 0);
+			Execute(1, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
 			break;
 		case 7:
 			instName = "and";
-			Execute(0, 0, rd, rs1, rs2, 0, 0, 0, 0);
+			Execute(0, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
 			break;
 	}
 	printf("Instruction Type: R\n");
@@ -221,7 +221,7 @@ void decode_I(unsigned int inst) {
 					break;
 				case 2:
 					instName = "lw";
-					Execute(2, 1, rd, rs1, 0, signed_imm, 1, 0, 0);
+					Execute(2, 1, rf[rd], rf[rs1], 0, signed_imm, 1, 0, 0);
 					break;
 			}
 			break;
@@ -229,10 +229,10 @@ void decode_I(unsigned int inst) {
 			switch(funct3) {
 				case 0:
 					if(funct7 == 0x20) { instName = "subi";
-						Execute(6, 1, rd, rs1, 0, signed_imm, 0, 0, 0);
+						Execute(6, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
 					}
 					else { instName = "addi";
-						Execute(2, 1, rd, rs1, 0, signed_imm, 0, 0, 0);
+						Execute(2, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
 					}
 					break;
 				case 1:
@@ -253,11 +253,11 @@ void decode_I(unsigned int inst) {
 					break;
 				case 6:
 					instName = "ori";
-					Execute(1, 1, rd, rs1, 0, signed_imm, 0, 0, 0);
+					Execute(1, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
 					break;
 				case 7:
 					instName = "andi";
-					Execute(0, 1, rd, rs1, 0, signed_imm, 0, 0, 0);
+					Execute(0, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
 					break;
 			}
 			break;
