@@ -2,15 +2,14 @@
 #include <stdint.h>
 #include <string.h>
 
-// Global variables
-int pc = 0;
-int next_pc = 0;
-int branch_target = 0;
-int alu_zero = 0;
-int total_clock_cycles = 0;
-int rf[32] = { 0 };
-
-// Forward declarations
+unsigned int fetch(FILE* file, int branch_target);
+void decode(unsigned int inst);
+void decode_R(unsigned int inst);
+void decode_I(unsigned int inst);
+void decode_S(unsigned int inst);
+void decode_SB(unsigned int inst);
+void decode_UJ(unsigned int inst);
+void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr, int value);
 void Mem(int alu_result, int rd, int rs2, int memrd, int memwr);
 void Writeback(int rd, int value);
 
@@ -23,7 +22,296 @@ const uint32_t funct7_mask = 0b11111110000000000000000000000000;
 const uint32_t imm11_0_mask =0b11111111111100000000000000000000;
 const uint32_t imm_uj_mask = 0b11111111111111111111000000000000;
 
-// Execute stage
+uint32_t pc = 0;
+uint32_t next_pc = 0;
+uint32_t branch_target = 0;
+uint32_t alu_zero = 0;
+uint32_t total_clock_cycles = 0;
+uint32_t rf[32] = { 0 };
+
+unsigned int fetch(FILE* file, int branch_target) {
+	char line[33];//extra char for null terminator (?)
+	uint32_t inst = 0;
+	size_t len = sizeof(line);
+	pc += 4;
+	next_pc = pc + 4;
+	
+	if(branch_target != 0) {
+		next_pc = branch_target;
+	}
+
+	fgets(line, len, file);
+	fseek(file, 2, SEEK_CUR);//skip newline char
+
+	printf("%s\n", line);
+	printf("debug\n");
+
+	for (int i = 0; i < 32; i++) {
+		// Shift inst left to make room
+		inst = inst << 1;
+
+		// Check the character and update inst
+		if (line[i] == '1') {
+			inst = inst | 1;
+		}
+	}
+	return inst;
+}
+
+void decode_S(unsigned int inst) {
+
+	// Shift right and mask to extract individual register and function fields
+	unsigned int rs2 = (inst >> 20) & 0x1f;
+	unsigned int rs1 = (inst >> 15) & 0x1f;
+	unsigned int funct3 = (inst >> 12) & 0x7;
+
+	// Extract the non-adjacent immediate fields (bits 31-25 and 11-7) to then combine them
+    unsigned int imm11_5 = (inst >> 25) & 0x7f;
+	unsigned int imm4_0 = (inst >> 7) & 0x1f; 	
+
+	// Shift the upper immediate bits and OR them with the lower bits to combine into a single 12-bit value as the full offset
+	unsigned int final_imm = imm11_5 << 5 | imm4_0;
+
+    // To avoid negative number issues, shift bit 11 to the position of bit 31 so that the right shift automatically fills the upper bits with the sign bit (MSB)
+	int32_t signed_imm = (int)final_imm;
+	signed_imm = signed_imm << (32 - 12);
+	signed_imm = signed_imm >> (32 - 12);
+	// Output
+	printf("Instruction Type: S\n");
+	switch(funct3) {
+		case 0x0: 
+			printf("Operation: sb\n");
+			break;
+
+		case 0x1: 
+			printf("Operation: sh\n");
+			break;
+		
+		case 0x2:
+			printf("Operation: sw\n");
+			Execute(2, 0, 0, rf[rs1], rf[rs2], signed_imm, 0, 1, 0);
+			break;
+	}
+
+	printf("Rs1: x%u\n", rs1);
+	printf("Rs2: x%u\n", rs2);
+	printf("Immediate: %d (or 0x%03x)\n", signed_imm, (signed_imm & 0xfff));
+}
+
+void decode_SB(unsigned int inst) {
+
+	// Same logic
+	unsigned int rs2 = (inst >> 20) & 0x1f;  // (24-20)
+	unsigned int rs1 = (inst >> 15) & 0x1f; // (19-15)
+	unsigned int funct3 = (inst >> 12) & 0x7;	// (14-12)
+
+
+	// Extract the four separate immediate pieces from the instruction
+    // SB-Type offsets are split across bits 31, 7, 30:25, and 11:8
+	unsigned int imm12 = (inst >> 31) & 0x1; 	
+	unsigned int imm11 = (inst >> 7) & 0x1; 	
+	unsigned int imm10_5 = (inst >> 25) & 0x3f; 	
+	unsigned int imm4_1 = (inst >> 8) & 0xf; 		
+
+	// Combine  the bits into their final positions by shifting each one to where it belongs in the 13-bit immediate field
+	// For SB instructions, bit 0 is always 0 because SB instructions must point to an even address.
+	unsigned int final_imm = (imm12 << 12) | ( imm11 << 11) | (imm10_5 << 5) | (imm4_1 << 1) | 0;
+
+	// Propagate the sign bit (bit 12) to all 32 bits by shifting left 19 bits to put the sign bit at MSB, then shift right to fill the empty space with the sign
+	int32_t signed_imm = (int)final_imm;
+	signed_imm = signed_imm << (32 - 13);
+	signed_imm = signed_imm >> (32 - 13);
+
+	// Output
+	printf("Instruction Type: SB\n");
+	switch(funct3) {
+		case 0x0: 
+			printf("Operation: beq\n");
+			Execute(6, 0, 0, rf[rs1], rf[rs2], signed_imm, 0, 0, 0);
+			break;
+
+		case 0x1: 
+			printf("Operation: bne\n");
+			break;
+		
+		case 0x4:
+			printf("Operation: blt\n");
+			break;
+
+		case 0x5:
+			printf("Operation: bge\n");
+			break;
+	}
+
+	printf("Rs1: x%u\n", rs1);
+	printf("Rs2: x%u\n", rs2);
+	printf("Immediate: %d\n", signed_imm);
+}
+
+void decode_R(unsigned int inst) {
+	const char* instName;
+	uint16_t rd = (inst >> 7) & rd_mask;
+	uint16_t funct3 = (inst >> 12) & funct3_mask;
+	uint16_t rs1 = (inst >> 15) & rs1_mask;
+	uint16_t rs2 = (inst >> 20) & rs2_mask;
+	uint16_t funct7 = inst >> 25;
+	switch(funct3) {
+		case 0:
+			if(funct7 == 0x20) { instName = "sub"; 
+				Execute(6, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
+			}
+			else { instName = "add"; 
+				Execute(2, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
+			}
+			break;
+		case 1:
+			instName = "sll";
+			break;
+		case 2:
+			instName = "slt";
+			break;
+		case 3:
+			instName = "sltu";
+			break;
+		case 4:
+			instName = "xor";
+			break;
+		case 5:
+			if(funct7 == 0x20) { instName = "sra"; }
+			else { instName = "srl"; }
+			break;
+		case 6:
+			instName = "or";
+			Execute(1, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
+			break;
+		case 7:
+			instName = "and";
+			Execute(0, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
+			break;
+	}
+	printf("Instruction Type: R\n");
+	printf("Operation: %s\n", instName);
+	printf("Rs1: x%d\n", rs1);
+	printf("Rs2: x%d\n", rs2);
+	printf("Rd: x%d\n", rd);
+	printf("Funct3: %d\n", funct3);
+	printf("Funct7: %d\n", funct7);
+}
+
+void decode_I(unsigned int inst) {
+	unsigned int opcode = inst & 0x7f;
+	const char* instName;
+	uint16_t rd = (inst >> 7) & rd_mask;
+	uint16_t funct3 = (inst >> 12) & funct3_mask;
+	uint16_t rs1 = (inst >> 15) & rs1_mask;
+	uint16_t funct7 = inst >> 25;
+	uint16_t imm11_0 = inst >> 20;
+
+	int32_t signed_imm = (int)imm11_0;
+	signed_imm = signed_imm << (32 - 13);
+	signed_imm = signed_imm >> (32 - 13);
+	switch(opcode) {
+		case 0x03:
+			switch(funct3){
+				case 0:
+					instName = "lb";
+					break;
+				case 1:
+					instName = "lh";
+					break;
+				case 2:
+					instName = "lw";
+					Execute(2, 1, rf[rd], rf[rs1], 0, signed_imm, 1, 0, 0);
+					break;
+			}
+			break;
+		case 0x13:
+			switch(funct3) {
+				case 0:
+					if(funct7 == 0x20) { instName = "subi";
+						Execute(6, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
+					}
+					else { instName = "addi";
+						Execute(2, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
+					}
+					break;
+				case 1:
+					instName = "slli";
+					break;
+				case 2:
+					instName = "slti";
+					break;
+				case 3:
+					instName = "sltiu";
+					break;
+				case 4:
+					instName = "xori";
+					break;
+				case 5:
+					if(funct7 == 0x20) { instName = "srai"; }
+					else { instName = "srli"; }
+					break;
+				case 6:
+					instName = "ori";
+					Execute(1, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
+					break;
+				case 7:
+					instName = "andi";
+					Execute(0, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
+					break;
+			}
+			break;
+	}
+	printf("Instruction Type: I\n");
+	printf("Operation: %s\n", instName);
+	printf("Rs1: x%d\n", rs1);
+	printf("Rd: x%d\n", rd);
+	printf("Immediate: %d (or 0x%X)\n", imm11_0, imm11_0);
+}
+
+void decode_UJ(unsigned int inst) {
+	uint32_t imm = 0;
+	uint32_t imm_uj = inst >> 12;
+	uint16_t rd = (inst >> 7) & rd_mask;
+	//printf("%b\n", imm_uj);
+	imm = ((imm_uj & 0b11111111) << 12);
+	//printf("%b\n", imm);
+	imm += ((imm_uj & 0b100000000) << 3);
+	//printf("%b\n", imm);
+	imm += ((imm_uj & 0b1111111111000000000) >> 8);
+	//printf("%b\n", imm);
+	imm += (imm_uj & 0b10000000000000000000);
+	//printf("%b\n", imm);
+	//ex 00000000101000000000 = 10 or 0xA
+	//imm[20,10:1,11,19:12]
+	printf("Instruction Type: UJ\n");
+	printf("Operation: jal\n");
+	printf("Rd: x%d\n", rd);
+	printf("Immediate: %d (or 0x%X)\n", imm, imm);
+	//printf("Immediate: %b (or 0x%X)\n", imm, imm);
+}
+
+void decode(uint32_t inst) {
+	unsigned int opcode = inst & 0x7f;
+	
+	if (opcode == 0x33) {
+		decode_R(inst);
+	}
+	else if (opcode == 0x13 || opcode == 0x03) {
+		decode_I(inst);
+	}
+	else if (opcode == 0x23) {
+		decode_S(inst);
+	}
+	else if(opcode == 0x63) {
+		decode_SB(inst);
+	}
+	else if (opcode == 0x6f) {
+		decode_UJ(inst);
+	}
+	return;
+}
+
 void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr, int value) {
 	
 	// mux logic to determine if second operand should be a 2nd reg or an imm
@@ -72,7 +360,6 @@ void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int m
 
 }
 
-// Memory stage
 void Mem(int alu_result, int rd, int rs2, int memrd, int memwr) {
     static int d_mem[32] = { 0 };
 
@@ -91,96 +378,6 @@ void Mem(int alu_result, int rd, int rs2, int memrd, int memwr) {
 void Writeback(int rd, int value) {
 	rf[rd] = value;
 	total_clock_cycles++;
-}
-
-void decode_S(unsigned int inst) {
-
-	// Shift right and mask to extract individual register and function fields
-	unsigned int rs2 = (inst >> 20) & 0x1f;
-	unsigned int rs1 = (inst >> 15) & 0x1f;
-	unsigned int funct3 = (inst >> 12) & 0x7;
-
-	// Extract the non-adjacent immediate fields (bits 31-25 and 11-7) to then combine them
-    unsigned int imm11_5 = (inst >> 25) & 0x7f;
-	unsigned int imm4_0 = (inst >> 7) & 0x1f; 	
-
-	// Shift the upper immediate bits and OR them with the lower bits to combine into a single 12-bit value as the full offset
-	unsigned int final_imm = imm11_5 << 5 | imm4_0;
-
-    // To avoid negative number issues, shift bit 11 to the position of bit 31 so that the right shift automatically fills the upper bits with the sign bit (MSB)
-	int32_t signed_imm = (int)final_imm;
-	signed_imm = signed_imm << (32 - 12);
-	signed_imm = signed_imm >> (32 - 12);
-
-	// Output
-	printf("Instruction Type: S\n");
-	switch(funct3) {
-		case 0x0: 
-			printf("Operation: sb\n");
-			break;
-
-		case 0x1: 
-			printf("Operation: sh\n");
-			break;
-		
-		case 0x2:
-			printf("Operation: sw\n");
-			break;
-	}
-
-	printf("Rs1: x%u\n", rs1);
-	printf("Rs2: x%u\n", rs2);
-	printf("Immediate: %d (or 0x%03x)\n", signed_imm, (signed_imm & 0xfff));
-
-}
-
-void decode_SB(unsigned int inst) {
-
-	// Same logic
-	unsigned int rs2 = (inst >> 20) & 0x1f;  // (24-20)
-	unsigned int rs1 = (inst >> 15) & 0x1f; // (19-15)
-	unsigned int funct3 = (inst >> 12) & 0x7;	// (14-12)
-
-
-	// Extract the four separate immediate pieces from the instruction
-    // SB-Type offsets are split across bits 31, 7, 30:25, and 11:8
-	unsigned int imm12 = (inst >> 31) & 0x1; 	
-	unsigned int imm11 = (inst >> 7) & 0x1; 	
-	unsigned int imm10_5 = (inst >> 25) & 0x3f; 	
-	unsigned int imm4_1 = (inst >> 8) & 0xf; 		
-
-	// Combine  the bits into their final positions by shifting each one to where it belongs in the 13-bit immediate field
-	// For SB instructions, bit 0 is always 0 because SB instructions must point to an even address.
-	unsigned int final_imm = (imm12 << 12) | ( imm11 << 11) | (imm10_5 << 5) | (imm4_1 << 1) | 0;
-
-	// Propagate the sign bit (bit 12) to all 32 bits by shifting left 19 bits to put the sign bit at MSB, then shift right to fill the empty space with the sign
-	int32_t signed_imm = (int)final_imm;
-	signed_imm = signed_imm << (32 - 13);
-	signed_imm = signed_imm >> (32 - 13);
-
-	// Output
-	printf("Instruction Type: SB\n");
-	switch(funct3) {
-		case 0x0: 
-			printf("Operation: beq\n");
-			break;
-
-		case 0x1: 
-			printf("Operation: bne\n");
-			break;
-		
-		case 0x4:
-			printf("Operation: blt\n");
-			break;
-
-		case 0x5:
-			printf("Operation: bge\n");
-			break;
-	}
-
-	printf("Rs1: x%u\n", rs1);
-	printf("Rs2: x%u\n", rs2);
-	printf("Immediate: %d\n", signed_imm);
 }
 
 int main() {
@@ -203,103 +400,17 @@ int main() {
 			inst = inst | 1;
         }
     }
+	//open instructions
+	char* filename = "sample_part1.txt";
+	FILE* file = fopen(filename, "r");
 
 	opcode = inst & 0x7f;
-	uint16_t rd = (inst >> 7) & rd_mask;
-	uint16_t funct3 = (inst >> 12) & funct3_mask;
-	uint16_t rs1 = (inst >> 15) & rs1_mask;
-	uint16_t rs2 = (inst >> 20) & rs2_mask;
-	uint16_t funct7 = inst >> 25;
-	uint16_t imm11_0 = inst >> 20;
 	
 	if (opcode == 0x33) {
-		switch(funct3) {
-			case 0:
-				if(funct7 == 0x20) { instName = "sub"; }
-				else { instName = "add"; }
-				break;
-			case 1:
-				instName = "sll";
-				break;
-			case 2:
-				instName = "slt";
-				break;
-			case 3:
-				instName = "sltu";
-				break;
-			case 4:
-				instName = "xor";
-				break;
-			case 5:
-				if(funct7 == 0x20) { instName = "sra"; }
-				else { instName = "srl"; }
-				break;
-			case 6:
-				instName = "or";
-				break;
-			case 7:
-				instName = "and";
-				break;
-		}
-		printf("Instruction Type: R\n");
-		printf("Operation: %s\n", instName);
-		printf("Rs1: x%d\n", rs1);
-		printf("Rs2: x%d\n", rs2);
-		printf("Rd: x%d\n", rd);
-		printf("Funct3: %d\n", funct3);
-		printf("Funct7: %d\n", funct7);
+		decode_R(inst);
 	}
 	else if (opcode == 0x13 || opcode == 0x03) {
-		switch(opcode) {
-			case 0x03:
-				switch(funct3){
-					case 0:
-						instName = "lb";
-						break;
-					case 1:
-						instName = "lh";
-						break;
-					case 2:
-						instName = "lw";
-						break;
-				}
-				break;
-			case 0x13:
-				switch(funct3) {
-					case 0:
-						if(funct7 == 0x20) { instName = "sub"; }
-						else { instName = "addi"; }
-						break;
-					case 1:
-						instName = "slli";
-						break;
-					case 2:
-						instName = "slti";
-						break;
-					case 3:
-						instName = "sltiu";
-						break;
-					case 4:
-						instName = "xori";
-						break;
-					case 5:
-						if(funct7 == 0x20) { instName = "srai"; }
-						else { instName = "srli"; }
-						break;
-					case 6:
-						instName = "ori";
-						break;
-					case 7:
-						instName = "andi";
-						break;
-				}
-			break;
-		}
-		printf("Instruction Type: I\n");
-		printf("Operation: %s\n", instName);
-		printf("Rs1: x%d\n", rs1);
-		printf("Rd: x%d\n", rd);
-		printf("Immediate: %d (or 0x%X)\n", imm11_0, imm11_0);
+		decode_I(inst);
 	}
 	else if (opcode == 0x23) {
 		decode_S(inst);
@@ -308,41 +419,9 @@ int main() {
 		decode_SB(inst);
 	}
 	else if (opcode == 0x6f) {
-		uint32_t imm = 0;
-		uint32_t imm_uj = inst >> 12;
-		//printf("%b\n", imm_uj);
-		imm = ((imm_uj & 0b11111111) << 12);
-		//printf("%b\n", imm);
-		imm += ((imm_uj & 0b100000000) << 3);
-		//printf("%b\n", imm);
-		imm += ((imm_uj & 0b1111111111000000000) >> 8);
-		//printf("%b\n", imm);
-		imm += (imm_uj & 0b10000000000000000000);
-		//printf("%b\n", imm);
-		//ex 00000000101000000000 = 10 or 0xA
-		//imm[20,10:1,11,19:12]
-		printf("Instruction Type: UJ\n");
-		printf("Operation: jal\n");
-		printf("Rd: x%d\n", rd);
-		printf("Immediate: %d (or 0x%X)\n", imm, imm);
-		//printf("Immediate: %b (or 0x%X)\n", imm, imm);
+		decode_UJ(inst);
 	}
 
-	// rf[1] = 1;
-	// rf[2] = 2;
-
-	// Execute(0x2, 0, 3, rf[1], rf[2], 0, 0, 0, 0);
-	
-	// printf("x3 = %d\n", rf[3]);	// should be 3
-	// printf("cycles: %d\n", total_clock_cycles);	// should be 1
-
-	rf[1] = 1;
-	rf[2] = 2;
-
-	Execute(0x2, 1, 2, rf[1], rf[2], 4, 0, 1, 0);
-
-	Execute(0x2, 1, 2, rf[1], 0, 4, 1, 0, 0);
-	printf("x2 = %d\n", rf[2]);	// stores 2 then loads 2
-
+	fclose(file);
 	return 0;
 }
