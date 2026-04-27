@@ -30,7 +30,7 @@ uint32_t total_clock_cycles = 0;
 uint32_t rf[32] = { 0 };
 
 unsigned int fetch(FILE* file, int branch_target) {
-	char line[33];//extra char for null terminator (?)
+	char line[35];// extra char to adapt to EOL markers for Windows (so done with windows lol)
 	uint32_t inst = 0;
 	size_t len = sizeof(line);
 	pc += 4;
@@ -40,11 +40,15 @@ unsigned int fetch(FILE* file, int branch_target) {
 		next_pc = branch_target;
 	}
 
-	fgets(line, len, file);
-	fseek(file, 2, SEEK_CUR);//skip newline char
+	if ((fgets(line, len, file)) == NULL) {
+		return 0xFFFFFFFF;
+	}
+	line[strcspn(line, "\r\n")] = 0; 	// strip \r\n line endings
+
+	// fseek(file, 2, SEEK_CUR);//skip newline char
 
 	printf("%s\n", line);
-	printf("debug\n");
+	// printf("debug\n");
 
 	for (int i = 0; i < 32; i++) {
 		// Shift inst left to make room
@@ -382,44 +386,21 @@ void Writeback(int rd, int value) {
 
 int main() {
 
-	char buffer[33];
-	unsigned int inst = 0;
-	unsigned int opcode;
-	const char* instName;
-
-	printf("Enter an instruction: ");
-	scanf("%32s", buffer);
-	// scanf("%b", &inst);
-
-	for (int i = 0; i < 32; i++) {
-        // Shift inst left to make room
-        inst = inst << 1;
-
-        // Check the character and update inst
-        if (buffer[i] == '1') {
-			inst = inst | 1;
-        }
-    }
 	//open instructions
-	char* filename = "sample_part1.txt";
+	unsigned int inst;
+	char filename[100];
+
+	printf("Enter the program file name to run: ");
+	scanf("%s", filename);
 	FILE* file = fopen(filename, "r");
 
-	opcode = inst & 0x7f;
-	
-	if (opcode == 0x33) {
-		decode_R(inst);
-	}
-	else if (opcode == 0x13 || opcode == 0x03) {
-		decode_I(inst);
-	}
-	else if (opcode == 0x23) {
-		decode_S(inst);
-	}
-	else if(opcode == 0x63) {
-		decode_SB(inst);
-	}
-	else if (opcode == 0x6f) {
-		decode_UJ(inst);
+	while (!feof(file)) {
+		inst = fetch(file, branch_target);
+		if (inst == 0xFFFFFFFF) {	// hard check for eof
+			break;
+		}
+
+		decode(inst);
 	}
 
 	fclose(file);
