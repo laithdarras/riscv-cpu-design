@@ -28,9 +28,11 @@ uint32_t branch_target = 0;
 uint32_t alu_zero = 0;
 uint32_t total_clock_cycles = 0;
 uint32_t rf[32] = { 0 };
+uint32_t d_mem[32] = { 0 };
+
 
 unsigned int fetch(FILE* file, int branch_target) {
-	char line[33];//extra char for null terminator (?)
+	char line[35];// extra char to adapt to EOL markers for Windows (so done with windows lol)
 	uint32_t inst = 0;
 	size_t len = sizeof(line);
 	pc += 4;
@@ -40,11 +42,15 @@ unsigned int fetch(FILE* file, int branch_target) {
 		next_pc = branch_target;
 	}
 
-	fgets(line, len, file);
-	fseek(file, 2, SEEK_CUR);//skip newline char
+	if ((fgets(line, len, file)) == NULL) {
+		return 0xFFFFFFFF;
+	}
+	line[strcspn(line, "\r\n")] = 0; 	// strip \r\n line endings
+
+	// fseek(file, 2, SEEK_CUR);//skip newline char
 
 	printf("%s\n", line);
-	printf("debug\n");
+	printf("\n");
 
 	for (int i = 0; i < 32; i++) {
 		// Shift inst left to make room
@@ -89,7 +95,7 @@ void decode_S(unsigned int inst) {
 		
 		case 0x2:
 			printf("Operation: sw\n");
-			Execute(2, 0, 0, rf[rs1], rf[rs2], signed_imm, 0, 1, 0);
+			Execute(2, 1, 0, rf[rs1], rf[rs2], signed_imm, 0, 1, 0);
 			break;
 	}
 
@@ -158,10 +164,10 @@ void decode_R(unsigned int inst) {
 	switch(funct3) {
 		case 0:
 			if(funct7 == 0x20) { instName = "sub"; 
-				Execute(6, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
+				Execute(6, 0, rd, rf[rs1], rf[rs2], 0, 0, 0, 0);
 			}
 			else { instName = "add"; 
-				Execute(2, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
+				Execute(2, 0, rd, rf[rs1], rf[rs2], 0, 0, 0, 0);
 			}
 			break;
 		case 1:
@@ -182,11 +188,11 @@ void decode_R(unsigned int inst) {
 			break;
 		case 6:
 			instName = "or";
-			Execute(1, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
+			Execute(1, 0, rd, rf[rs1], rf[rs2], 0, 0, 0, 0);
 			break;
 		case 7:
 			instName = "and";
-			Execute(0, 0, rf[rd], rf[rs1], rf[rs2], 0, 0, 0, 0);
+			Execute(0, 0, rd, rf[rs1], rf[rs2], 0, 0, 0, 0);
 			break;
 	}
 	printf("Instruction Type: R\n");
@@ -221,7 +227,7 @@ void decode_I(unsigned int inst) {
 					break;
 				case 2:
 					instName = "lw";
-					Execute(2, 1, rf[rd], rf[rs1], 0, signed_imm, 1, 0, 0);
+					Execute(2, 1, rd, rf[rs1], 0, signed_imm, 1, 0, 0);
 					break;
 			}
 			break;
@@ -229,10 +235,10 @@ void decode_I(unsigned int inst) {
 			switch(funct3) {
 				case 0:
 					if(funct7 == 0x20) { instName = "subi";
-						Execute(6, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
+						Execute(6, 1, rd, rf[rs1], 0, signed_imm, 0, 0, 0);
 					}
 					else { instName = "addi";
-						Execute(2, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
+						Execute(2, 1, rd, rf[rs1], 0, signed_imm, 0, 0, 0);
 					}
 					break;
 				case 1:
@@ -253,11 +259,11 @@ void decode_I(unsigned int inst) {
 					break;
 				case 6:
 					instName = "ori";
-					Execute(1, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
+					Execute(1, 1, rd, rf[rs1], 0, signed_imm, 0, 0, 0);
 					break;
 				case 7:
 					instName = "andi";
-					Execute(0, 1, rf[rd], rf[rs1], 0, signed_imm, 0, 0, 0);
+					Execute(0, 1, rd, rf[rs1], 0, signed_imm, 0, 0, 0);
 					break;
 			}
 			break;
@@ -361,11 +367,13 @@ void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int m
 }
 
 void Mem(int alu_result, int rd, int rs2, int memrd, int memwr) {
-    static int d_mem[32] = { 0 };
-
     // sw
     if (memwr) {
         d_mem[alu_result / 4] = rs2;
+		total_clock_cycles++;
+		printf("total_clock_cycles %d :\n", total_clock_cycles);
+		printf("memory 0x%x is modified to 0x%x\n", alu_result, rs2);
+		printf("pc is modified to: 0x%x\n", pc);
     }
 
     // lw
@@ -378,49 +386,42 @@ void Mem(int alu_result, int rd, int rs2, int memrd, int memwr) {
 void Writeback(int rd, int value) {
 	rf[rd] = value;
 	total_clock_cycles++;
+
+	printf("total_clock_cycles %d :\n", total_clock_cycles);
+	printf("x%d is modifed to, 0x%x\n", rd, value);
+	printf("pc is modified to: 0x%x\n", pc);
 }
 
 int main() {
 
-	char buffer[33];
-	unsigned int inst = 0;
-	unsigned int opcode;
-	const char* instName;
+	// initialize values
+	rf[1] = 0x20;
+	rf[2] = 0x5;
+	rf[10] = 0x70;
+	rf[11] = 0x4;
 
-	printf("Enter an instruction: ");
-	scanf("%32s", buffer);
-	// scanf("%b", &inst);
+	d_mem[28] = 0x5;	// 0x70 = 112 / 4 = 28
+	d_mem[29] = 0x10; // 0x74 = 116 / 4 = 29
 
-	for (int i = 0; i < 32; i++) {
-        // Shift inst left to make room
-        inst = inst << 1;
-
-        // Check the character and update inst
-        if (buffer[i] == '1') {
-			inst = inst | 1;
-        }
-    }
 	//open instructions
-	char* filename = "sample_part1.txt";
+	unsigned int inst;
+	char filename[100];
+
+	printf("\nEnter the program file name to run: ");
+	scanf("%s", filename);
 	FILE* file = fopen(filename, "r");
 
-	opcode = inst & 0x7f;
-	
-	if (opcode == 0x33) {
-		decode_R(inst);
+	// continue fetching instructions until eof
+	while (!feof(file)) {
+		inst = fetch(file, branch_target);
+		if (inst == 0xFFFFFFFF) {	// hard check for eof
+			break;
+		}
+
+		decode(inst);
 	}
-	else if (opcode == 0x13 || opcode == 0x03) {
-		decode_I(inst);
-	}
-	else if (opcode == 0x23) {
-		decode_S(inst);
-	}
-	else if(opcode == 0x63) {
-		decode_SB(inst);
-	}
-	else if (opcode == 0x6f) {
-		decode_UJ(inst);
-	}
+
+	printf("\nprogram terminated:\ntotal execution time is %d cycles\n", total_clock_cycles);
 
 	fclose(file);
 	return 0;
