@@ -333,6 +333,13 @@ void controlUnit(uint32_t inst) {
 	uint8_t opcode = inst & 0x7f;
 	uint8_t funct3 = (inst >> 12) & 0x7;
 	uint8_t funct7 = inst >> 25;
+	sigRegWrite = 0;
+	sigBranch = 0;
+	sigMemWrite = 0;
+	sigMemToReg = 0;
+	sigMemRead = 0;
+	sigALUCtrl = 0;
+	sigALUSrc = 0;
 
 	switch(opcode) {
 	case 0x33:
