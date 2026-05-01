@@ -9,7 +9,8 @@ void decode_I(unsigned int inst);
 void decode_S(unsigned int inst);
 void decode_SB(unsigned int inst);
 void decode_UJ(unsigned int inst);
-void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr, int value);
+void controlUnit(unsigned int opcode);
+void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr);
 void Mem(int alu_result, int rd, int rs2, int memrd, int memwr);
 void Writeback(int rd, int value);
 
@@ -30,6 +31,25 @@ uint32_t total_clock_cycles = 0;
 uint32_t rf[32] = { 0 };
 uint32_t d_mem[32] = { 0 };
 
+uint8_t sigRegWrite = 0;
+uint8_t sigBranch = 0;
+uint8_t sigMemWrite = 0;
+uint8_t sigMemToReg = 0;
+uint8_t sigMemRead = 0;
+uint8_t sigALUCtrl = 0;
+uint8_t sigALUSrc = 0;
+
+typedef struct id_ex {
+uint32_t reg1buf;
+uint32_t reg2buf;
+uint8_t sigRegWrite;
+uint8_t sigBranch;
+uint8_t sigMemWrite;
+uint8_t sigMemToReg;
+uint8_t sigMemRead;
+uint8_t sigALUCtrl;
+uint8_t sigALUSrc;
+} id_ex;
 
 unsigned int fetch(FILE* file, int branch_target) {
 	char line[35];// extra char to adapt to EOL markers for Windows (so done with windows lol)
@@ -95,7 +115,8 @@ void decode_S(unsigned int inst) {
 		
 		case 0x2:
 			printf("Operation: sw\n");
-			Execute(2, 1, 0, rf[rs1], rf[rs2], signed_imm, 0, 1, 0);
+			Execute(sigALUCtrl, sigALUSrc, 0, rf[rs1], rf[rs2], signed_imm, sigMemRead, sigMemWrite);
+			//Execute(2, 1, 0, rf[rs1], rf[rs2], signed_imm, 0, 1);
 			break;
 	}
 
@@ -133,7 +154,8 @@ void decode_SB(unsigned int inst) {
 	switch(funct3) {
 		case 0x0: 
 			printf("Operation: beq\n");
-			Execute(6, 0, 0, rf[rs1], rf[rs2], signed_imm, 0, 0, 0);
+			//Execute(6, 0, 0, rf[rs1], rf[rs2], signed_imm, 0, 0);
+			Execute(sigALUCtrl, sigALUSrc, 0, rf[rs1], rf[rs2], signed_imm, sigMemRead, sigMemWrite);
 			break;
 
 		case 0x1: 
@@ -164,10 +186,12 @@ void decode_R(unsigned int inst) {
 	switch(funct3) {
 		case 0:
 			if(funct7 == 0x20) { instName = "sub"; 
-				Execute(6, 0, rd, rf[rs1], rf[rs2], 0, 0, 0, 0);
+				//Execute(6, 0, rd, rf[rs1], rf[rs2], 0, 0, 0);
+				Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite);
 			}
 			else { instName = "add"; 
-				Execute(2, 0, rd, rf[rs1], rf[rs2], 0, 0, 0, 0);
+				//Execute(2, 0, rd, rf[rs1], rf[rs2], 0, 0, 0);
+				Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite);
 			}
 			break;
 		case 1:
@@ -188,11 +212,13 @@ void decode_R(unsigned int inst) {
 			break;
 		case 6:
 			instName = "or";
-			Execute(1, 0, rd, rf[rs1], rf[rs2], 0, 0, 0, 0);
+			//Execute(1, 0, rd, rf[rs1], rf[rs2], 0, 0, 0);
+			Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite);
 			break;
 		case 7:
 			instName = "and";
-			Execute(0, 0, rd, rf[rs1], rf[rs2], 0, 0, 0, 0);
+			//Execute(0, 0, rd, rf[rs1], rf[rs2], 0, 0, 0);
+			Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite);
 			break;
 	}
 	printf("Instruction Type: R\n");
@@ -227,7 +253,8 @@ void decode_I(unsigned int inst) {
 					break;
 				case 2:
 					instName = "lw";
-					Execute(2, 1, rd, rf[rs1], 0, signed_imm, 1, 0, 0);
+					//Execute(2, 1, rd, rf[rs1], 0, signed_imm, 1, 0);
+					Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite);
 					break;
 			}
 			break;
@@ -235,10 +262,12 @@ void decode_I(unsigned int inst) {
 			switch(funct3) {
 				case 0:
 					if(funct7 == 0x20) { instName = "subi";
-						Execute(6, 1, rd, rf[rs1], 0, signed_imm, 0, 0, 0);
+						//Execute(6, 1, rd, rf[rs1], 0, signed_imm, 0, 0);
+						Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite);
 					}
 					else { instName = "addi";
-						Execute(2, 1, rd, rf[rs1], 0, signed_imm, 0, 0, 0);
+						//Execute(2, 1, rd, rf[rs1], 0, signed_imm, 0, 0);
+						Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite);
 					}
 					break;
 				case 1:
@@ -259,11 +288,13 @@ void decode_I(unsigned int inst) {
 					break;
 				case 6:
 					instName = "ori";
-					Execute(1, 1, rd, rf[rs1], 0, signed_imm, 0, 0, 0);
+					//Execute(1, 1, rd, rf[rs1], 0, signed_imm, 0, 0);
+					Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite);
 					break;
 				case 7:
 					instName = "andi";
-					Execute(0, 1, rd, rf[rs1], 0, signed_imm, 0, 0, 0);
+					//Execute(0, 1, rd, rf[rs1], 0, signed_imm, 0, 0);
+					Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite);
 					break;
 			}
 			break;
@@ -298,8 +329,9 @@ void decode_UJ(unsigned int inst) {
 }
 
 void decode(uint32_t inst) {
-	unsigned int opcode = inst & 0x7f;
+	uint32_t opcode = inst & 0x7f;
 	
+	controlUnit(inst);
 	if (opcode == 0x33) {
 		decode_R(inst);
 	}
@@ -318,7 +350,100 @@ void decode(uint32_t inst) {
 	return;
 }
 
-void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr, int value) {
+void controlUnit(uint32_t inst) {
+	uint8_t opcode = inst & 0x7f;
+	uint8_t funct3 = (inst >> 12) & 0x7;
+	uint8_t funct7 = inst >> 25;
+	sigRegWrite = 0;
+	sigBranch = 0;
+	sigMemWrite = 0;
+	sigMemToReg = 0;
+	sigMemRead = 0;
+	sigALUCtrl = 0;
+	sigALUSrc = 0;
+
+	switch(opcode) {
+	case 0x33:
+		//decode_R(inst);
+		sigRegWrite = 1;
+		switch(funct3){
+			case 0:
+				if (funct7 == 0x20) {
+					sigALUCtrl = 6;
+				} else {
+					sigALUCtrl = 2;
+				}
+				break;
+			case 6:
+				sigALUCtrl = 1;
+				break;
+			case 7:
+				sigALUCtrl = 0;
+				break;
+		}
+		break;
+	case 0x13:
+		//decode_I(inst);
+		sigRegWrite = 1;
+		sigALUSrc = 1;
+		switch(funct3){
+			case 0:
+				if (funct7 == 0x20) {
+					sigALUCtrl = 6;
+				} else {
+					sigALUCtrl = 2;
+				}
+				break;
+			case 6:
+				sigALUCtrl = 1;
+				break;
+			case 7:
+				sigALUCtrl = 0;
+				break;
+		}
+		break;
+	case 0x03:
+		//decode_I(inst);
+		sigALUCtrl = 2;//addition
+		sigRegWrite = 1;
+		sigMemRead = 1;
+		sigMemToReg = 1;
+		sigALUSrc = 1;
+		break;
+	case 0x67:
+		//this is jalr
+		sigRegWrite = 1;
+		sigALUCtrl = 2; //addition
+		sigALUSrc = 1;
+		sigBranch = 1;
+		break;
+	case 0x23:
+		//decode_S(inst);
+		sigMemWrite = 1;
+		sigALUSrc = 1;
+		sigALUCtrl = 2;
+		break;
+	case 0x63:
+		//decode_SB(inst);
+		sigBranch = 1;
+		sigALUCtrl = 6;
+		break;
+	case 0x6f:
+		//decode_UJ(inst);
+		sigRegWrite = 1;
+		sigALUCtrl = 2; //addition
+		sigBranch = 1;
+		break;
+	}
+	printf("%d\n%d\n%d\n%d\n",
+        sigALUCtrl,
+	sigALUSrc,
+	sigMemRead,
+        sigMemWrite);
+	return;
+}
+// Execute(sigALUCtrl, sigALUSrc, rf[rd], rf[rs1], rf[rs2], imm, sigMemRead, sigMemWrite)
+void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr) {
 	
 	// mux logic to determine if second operand should be a 2nd reg or an imm
 	int second_operand;
