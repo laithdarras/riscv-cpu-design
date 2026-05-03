@@ -10,7 +10,7 @@ void decode_S(unsigned int inst);
 void decode_SB(unsigned int inst);
 void decode_UJ(unsigned int inst);
 void controlUnit(unsigned int opcode);
-void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr);
+void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr, int opcode);
 void Mem(int alu_result, int rd, int rs2, int memrd, int memwr);
 void Writeback(int rd, int value);
 const char* regName(int reg);
@@ -40,6 +40,7 @@ uint8_t sigMemToReg = 0;
 uint8_t sigMemRead = 0;
 uint8_t sigALUCtrl = 0;
 uint8_t sigALUSrc = 0;
+uint8_t sigJump = 0;
 
 typedef struct id_ex {
 uint32_t reg1buf;
@@ -117,7 +118,7 @@ void decode_S(unsigned int inst) {
 		
 		case 0x2:
 			printf("Operation: sw\n");
-			Execute(sigALUCtrl, sigALUSrc, 0, rf[rs1], rf[rs2], signed_imm, sigMemRead, sigMemWrite);
+			Execute(sigALUCtrl, sigALUSrc, 0, rf[rs1], rf[rs2], signed_imm, sigMemRead, sigMemWrite, 0);
 			//Execute(2, 1, 0, rf[rs1], rf[rs2], signed_imm, 0, 1);
 			break;
 	}
@@ -157,7 +158,7 @@ void decode_SB(unsigned int inst) {
 		case 0x0: 
 			printf("Operation: beq\n");
 			//Execute(6, 0, 0, rf[rs1], rf[rs2], signed_imm, 0, 0);
-			Execute(sigALUCtrl, sigALUSrc, 0, rf[rs1], rf[rs2], signed_imm, sigMemRead, sigMemWrite);
+			Execute(sigALUCtrl, sigALUSrc, 0, rf[rs1], rf[rs2], signed_imm, sigMemRead, sigMemWrite, 0);
 			break;
 
 		case 0x1: 
@@ -189,11 +190,11 @@ void decode_R(unsigned int inst) {
 		case 0:
 			if(funct7 == 0x20) { instName = "sub"; 
 				//Execute(6, 0, rd, rf[rs1], rf[rs2], 0, 0, 0);
-				Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite);
+				Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite, 0);
 			}
 			else { instName = "add"; 
 				//Execute(2, 0, rd, rf[rs1], rf[rs2], 0, 0, 0);
-				Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite);
+				Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite, 0);
 			}
 			break;
 		case 1:
@@ -215,12 +216,12 @@ void decode_R(unsigned int inst) {
 		case 6:
 			instName = "or";
 			//Execute(1, 0, rd, rf[rs1], rf[rs2], 0, 0, 0);
-			Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite);
+			Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite, 0);
 			break;
 		case 7:
 			instName = "and";
 			//Execute(0, 0, rd, rf[rs1], rf[rs2], 0, 0, 0);
-			Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite);
+			Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], rf[rs2], 0, sigMemRead, sigMemWrite, 0);
 			break;
 	}
 	printf("Instruction Type: R\n");
@@ -256,7 +257,7 @@ void decode_I(unsigned int inst) {
 				case 2:
 					instName = "lw";
 					//Execute(2, 1, rd, rf[rs1], 0, signed_imm, 1, 0);
-					Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite);
+					Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite, 0);
 					break;
 			}
 			break;
@@ -265,11 +266,11 @@ void decode_I(unsigned int inst) {
 				case 0:
 					if(funct7 == 0x20) { instName = "subi";
 						//Execute(6, 1, rd, rf[rs1], 0, signed_imm, 0, 0);
-						Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite);
+						Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite, 0);
 					}
 					else { instName = "addi";
 						//Execute(2, 1, rd, rf[rs1], 0, signed_imm, 0, 0);
-						Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite);
+						Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite, 0);
 					}
 					break;
 				case 1:
@@ -291,12 +292,12 @@ void decode_I(unsigned int inst) {
 				case 6:
 					instName = "ori";
 					//Execute(1, 1, rd, rf[rs1], 0, signed_imm, 0, 0);
-					Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite);
+					Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite, 0);
 					break;
 				case 7:
 					instName = "andi";
 					//Execute(0, 1, rd, rf[rs1], 0, signed_imm, 0, 0);
-					Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite);
+					Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite, 0);
 					break;
 			}
 			break;
@@ -320,9 +321,8 @@ void decode_UJ(unsigned int inst) {
 	imm += ((imm_uj & 0b1111111111000000000) >> 8);
 	//printf("%b\n", imm);
 	imm += (imm_uj & 0b10000000000000000000);
-	//printf("%b\n", imm);
-	//ex 00000000101000000000 = 10 or 0xA
-	//imm[20,10:1,11,19:12]
+	
+	Execute(2, 1, rd, pc, 0, imm, 0, 0, 0x6f);
 	printf("Instruction Type: UJ\n");
 	printf("Operation: jal\n");
 	printf("Rd: x%d\n", rd);
@@ -418,6 +418,7 @@ void controlUnit(uint32_t inst) {
 		sigALUCtrl = 2; //addition
 		sigALUSrc = 1;
 		sigBranch = 1;
+		sigJump = 1;
 		break;
 	case 0x23:
 		//decode_S(inst);
@@ -435,6 +436,7 @@ void controlUnit(uint32_t inst) {
 		sigRegWrite = 1;
 		sigALUCtrl = 2; //addition
 		sigBranch = 1;
+		sigJump = 1;
 		break;
 	}
 	// printf("%d\n%d\n%d\n%d\n",
@@ -445,7 +447,7 @@ void controlUnit(uint32_t inst) {
 	return;
 }
 // Execute(sigALUCtrl, sigALUSrc, rf[rd], rf[rs1], rf[rs2], imm, sigMemRead, sigMemWrite)
-void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr) {
+void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr, int opcode) {
 	
 	// mux logic to determine if second operand should be a 2nd reg or an imm
 	int second_operand;
@@ -485,9 +487,19 @@ void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int m
 
 	branch_target = (imm << 1) + next_pc;	// branch target calculation
 
+
+
 	if (memrd || memwr) {
-		Mem(alu_result, rd, rs2, memrd, memwr); 	// lw/sw calls Mem stage
-	} else {
+		Mem(alu_result, rd, rs2, memrd, memwr);	// lw/sw calls Mem stage
+	} else if (sigJump == 1) {
+		Writeback(rd, next_pc);
+		if (opcode == 0x67) {
+			pc = branch_target;		// // jalrL PC = rs1 + imm 
+		} else {
+			pc = alu_result; 	// jal: PC = PC + imm
+		}
+	}
+	else {
 		Writeback(rd, alu_result);	// R-type and others call Writeback stage
 	}
 
