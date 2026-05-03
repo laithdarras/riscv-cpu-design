@@ -13,6 +13,7 @@ void controlUnit(unsigned int opcode);
 void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int memrd, int memwr);
 void Mem(int alu_result, int rd, int rs2, int memrd, int memwr);
 void Writeback(int rd, int value);
+const char* regName(int reg);
 
 const uint32_t opcode_mask = 0b00000000000000000000000001111111;
 const uint32_t rd_mask =     0b0000000000000000000011111;
@@ -30,6 +31,7 @@ uint32_t alu_zero = 0;
 uint32_t total_clock_cycles = 0;
 uint32_t rf[32] = { 0 };
 uint32_t d_mem[32] = { 0 };
+char currentFile[100];
 
 uint8_t sigRegWrite = 0;
 uint8_t sigBranch = 0;
@@ -435,11 +437,11 @@ void controlUnit(uint32_t inst) {
 		sigBranch = 1;
 		break;
 	}
-	printf("%d\n%d\n%d\n%d\n",
-        sigALUCtrl,
-	sigALUSrc,
-	sigMemRead,
-        sigMemWrite);
+	// printf("%d\n%d\n%d\n%d\n",
+    //     sigALUCtrl,
+	// 	sigALUSrc,
+	// 	sigMemRead,
+    //     sigMemWrite);
 	return;
 }
 // Execute(sigALUCtrl, sigALUSrc, rf[rd], rf[rs1], rf[rs2], imm, sigMemRead, sigMemWrite)
@@ -513,20 +515,69 @@ void Writeback(int rd, int value) {
 	total_clock_cycles++;
 
 	printf("total_clock_cycles %d :\n", total_clock_cycles);
-	printf("x%d is modifed to, 0x%x\n", rd, value);
+
+	// if pt1 file use reg numbers, if p2 file use reg names
+	if (strcmp(currentFile, "sample_part2.txt") == 0) {
+		printf("%s is modifed to 0x%x\n", regName(rd), value);
+	}
+	else {
+		printf("x%d is modified to 0x%x\n", rd, value);
+	}
 	printf("pc is modified to: 0x%x\n", pc);
 }
 
+// helper function to map register numbers to respective register names
+const char* regName(int reg) {
+	switch(reg) {
+		case 0:
+			return "zero";
+			break;
+		case 1:
+			return "ra";
+			break;
+		case 2:
+			return "sp";
+			break;
+		case 3:
+			return "gp";
+			break;
+		case 4:
+			return "tp";
+			break;
+		case 8:
+			return "s0";
+			break;
+		case 9:
+			return "s1";
+			break;			
+	}
+
+	// ranges
+	static char name[4];		// max reg size is 3 chars +1 for null terminator
+	if (reg >= 5 && reg <= 7) {
+		sprintf(name, "t%d", reg - 5);		// -5 to get offset
+		return name;
+	}
+
+	if (reg >= 10 && reg <= 17) {
+		sprintf(name, "a%d", reg - 10);		// -10 to get offset
+		return name;
+	}
+
+	if (reg >= 18 && reg <= 27) {
+		sprintf(name, "s%d", reg - 16);		// -16 to get offset
+		return name;
+	}
+
+	if (reg >= 28 && reg <= 31) {
+		sprintf(name, "t%d", reg - 25);		// -25 to get offset
+		return name;
+	}
+
+	return "unknown register name";
+}
+
 int main() {
-
-	// initialize values
-	rf[1] = 0x20;
-	rf[2] = 0x5;
-	rf[10] = 0x70;
-	rf[11] = 0x4;
-
-	d_mem[28] = 0x5;	// 0x70 = 112 / 4 = 28
-	d_mem[29] = 0x10; // 0x74 = 116 / 4 = 29
 
 	//open instructions
 	unsigned int inst;
@@ -534,7 +585,27 @@ int main() {
 
 	printf("\nEnter the program file name to run: ");
 	scanf("%s", filename);
+	strcpy(currentFile, filename);		// copy the file to the global for WB check
 	FILE* file = fopen(filename, "r");
+
+
+	// initializations depending on which file is being run
+	if (strcmp(filename, "sample_part2.txt") == 0) {
+		rf[8] = 0x20;
+		rf[10] = 0x5;
+		rf[11] = 0x2;
+		rf[12] = 0xa;
+		rf[13] = 0xf;
+	} 
+	else {
+		// part 1 values
+		rf[1] = 0x20;
+		rf[2] = 0x5;
+		rf[10] = 0x70;
+		rf[11] = 0x4;
+		d_mem[28] = 0x5;	// 0x70 = 112 / 4 = 28
+		d_mem[29] = 0x10; // 0x74 = 116 / 4 = 29
+	}
 
 	// continue fetching instructions until eof
 	while (!feof(file)) {
