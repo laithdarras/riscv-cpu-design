@@ -316,16 +316,21 @@ void decode_I(unsigned int inst) {
 
 void decode_UJ(unsigned int inst) {
 	uint32_t imm = 0;
-	uint32_t imm_uj = inst >> 12;
+	// uint32_t imm_uj = inst >> 12;
 	uint16_t rd = (inst >> 7) & rd_mask;
-	//printf("%b\n", imm_uj);
-	imm = ((imm_uj & 0b11111111) << 12);
-	//printf("%b\n", imm);
-	imm += ((imm_uj & 0b100000000) << 3);
-	//printf("%b\n", imm);
-	imm += ((imm_uj & 0b1111111111000000000) >> 8);
-	//printf("%b\n", imm);
-	imm += (imm_uj & 0b10000000000000000000);
+	// imm = ((imm_uj & 0b11111111) << 12);
+	// imm += ((imm_uj & 0b100000000) << 3);
+	// imm += ((imm_uj & 0b1111111111000000000) >> 8);
+	// imm += (imm_uj & 0b10000000000000000000);
+
+	// get the four non-adjacent immediate fields for UJ format: imm[20|10:1|11|19:12]
+	uint32_t imm20 = (inst >> 31) & 0x1; 		// bit 31: imm[20]
+	uint32_t imm10_1 = (inst >> 21) & 0x3ff;		// bits 30:21 imm[10:1]
+	uint32_t imm11 = (inst >> 20) & 0x1;			// bit 20: imm[11]
+	uint32_t imm19_12 = (inst >> 12) & 0xff;		// bit 19:12 imm[19:12]
+
+	// reassemble into final immediate value (imm[0] is always 0)
+	imm = (imm20 << 20) | (imm19_12 << 12) | (imm11 << 11) | imm10_1;
 	
 	printf("dbg JAL: rd=%d, pc=0x%x, next_pc=0x%x, imm=0x%x\n", rd, pc, next_pc, imm);
 	Execute(sigALUCtrl, sigALUSrc, rd, pc, 0, imm, sigMemRead, sigMemWrite, 0x6f);
@@ -519,7 +524,7 @@ void Mem(int alu_result, int rd, int rs2, int memrd, int memwr) {
 		total_clock_cycles++;
 		printf("total_clock_cycles %d :\n", total_clock_cycles);
 		printf("memory 0x%x is modified to 0x%x\n", alu_result, rs2);
-		printf("pc is modified to: 0x%x\n", pc);
+		printf("pc is modified to 0x%x\n", pc);
     }
 
     // lw
@@ -542,7 +547,7 @@ void Writeback(int rd, int value) {
 	else {
 		printf("x%d is modified to 0x%x\n", rd, value);
 	}
-	printf("pc is modified to: 0x%x\n", pc);
+	printf("pc is modified to 0x%x\n", pc);
 }
 
 // helper function to map register numbers to respective register names
