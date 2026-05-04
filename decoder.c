@@ -301,6 +301,11 @@ void decode_I(unsigned int inst) {
 					break;
 			}
 			break;
+		case 0x67:
+			instName = "jalr";
+			printf("dbg JALR: rd=%d, pc=0x%x, next_pc=0x%x, imm=0x%x\n", rd, pc, next_pc, signed_imm);
+			Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite, 0x67);
+			break;
 	}
 	printf("Instruction Type: I\n");
 	printf("Operation: %s\n", instName);
@@ -322,7 +327,8 @@ void decode_UJ(unsigned int inst) {
 	//printf("%b\n", imm);
 	imm += (imm_uj & 0b10000000000000000000);
 	
-	Execute(2, 1, rd, pc, 0, imm, 0, 0, 0x6f);
+	printf("dbg JAL: rd=%d, pc=0x%x, next_pc=0x%x, imm=0x%x\n", rd, pc, next_pc, imm);
+	Execute(sigALUCtrl, sigALUSrc, rd, pc, 0, imm, sigMemRead, sigMemWrite, 0x6f);
 	printf("Instruction Type: UJ\n");
 	printf("Operation: jal\n");
 	printf("Rd: x%d\n", rd);
@@ -337,7 +343,7 @@ void decode(uint32_t inst) {
 	if (opcode == 0x33) {
 		decode_R(inst);
 	}
-	else if (opcode == 0x13 || opcode == 0x03) {
+	else if (opcode == 0x13 || opcode == 0x03 || opcode == 0x67) {
 		decode_I(inst);
 	}
 	else if (opcode == 0x23) {
@@ -492,12 +498,13 @@ void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int m
 	if (memrd || memwr) {
 		Mem(alu_result, rd, rs2, memrd, memwr);	// lw/sw calls Mem stage
 	} else if (sigJump == 1) {
-		Writeback(rd, next_pc);
+		int returnAddress = pc; 		// save original pc before updating
 		if (opcode == 0x67) {
-			pc = branch_target;		// // jalrL PC = rs1 + imm 
+			pc = alu_result;		// // jalrL PC = rs1 + imm 
 		} else {
-			pc = alu_result; 	// jal: PC = PC + imm
+			pc = pc + imm; 	// jal: PC = PC + imm
 		}
+		Writeback(rd, returnAddress); 		// write original pc to rd
 	}
 	else {
 		Writeback(rd, alu_result);	// R-type and others call Writeback stage
