@@ -498,7 +498,7 @@ void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int m
 		alu_zero = 0;
 	}
 
-	if (sigBranch == 1) {
+	if (sigBranch == 1 && alu_result == 0) {
 		//printf("branch imm: %d\n", imm);
 		branch_target = (imm << 1) + next_pc;	// branch target calculation
 	} else if (sigJump == 1 && sigALUSrc == 1) {
