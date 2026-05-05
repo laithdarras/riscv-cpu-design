@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <string.h>
 
-unsigned int fetch(FILE* file, int branch_target);
+unsigned int fetch(char instructions[][35], int branch_target);
 void decode(unsigned int inst);
 void decode_R(unsigned int inst);
 void decode_I(unsigned int inst);
@@ -32,6 +32,7 @@ uint32_t total_clock_cycles = 0;
 uint32_t rf[32] = { 0 };
 uint32_t d_mem[32] = { 0 };
 char currentFile[100];
+int numInst = 0;
 
 uint8_t sigRegWrite = 0;
 uint8_t sigBranch = 0;
@@ -54,19 +55,31 @@ uint8_t sigALUCtrl;
 uint8_t sigALUSrc;
 } id_ex;
 
-unsigned int fetch(FILE* file, int branch_target) {
+unsigned int fetch(char instructions[][35], int branch_target) {
 	char line[35];// extra char to adapt to EOL markers for Windows (so done with windows lol)
 	uint32_t inst = 0;
 	size_t len = sizeof(line);
-	pc += 4;
+	
+	if (!sigJump) {
+		pc += 4;
+	}
 	next_pc = pc + 4;
 	
 	if(branch_target != 0) {
 		next_pc = branch_target;
 	}
 
-	if ((fgets(line, len, file)) == NULL) {
+	// fseek(file, (pc/4) *34, SEEK_SET);
+
+	// printf("fetch pc=0x%x, seek to line %d\n", pc, pc/4 - 1);
+	// if ((fgets(line, len, file)) == NULL) {
+	// 	return 0xFFFFFFFF;
+	// }
+
+	if (pc/4 -1 >= numInst) {
 		return 0xFFFFFFFF;
+	} else {
+		strcpy(line, instructions[pc/4 -1]);
 	}
 	line[strcspn(line, "\r\n")] = 0; 	// strip \r\n line endings
 
@@ -509,6 +522,7 @@ void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int m
 		} else {
 			pc = pc + imm; 	// jal: PC = PC + imm
 		}
+		sigJump = 0;	// reset after jump
 		Writeback(rd, returnAddress); 		// write original pc to rd
 	}
 	else {
@@ -631,9 +645,17 @@ int main() {
 		d_mem[29] = 0x10; // 0x74 = 116 / 4 = 29
 	}
 
-	// continue fetching instructions until eof
-	while (!feof(file)) {
-		inst = fetch(file, branch_target);
+	// use an array to store instructions rather than using fgets
+	char instructions[32][35]; 		// 32 instructions, 35 chars each
+
+	while (fgets(instructions[numInst], 35, file) != NULL) {
+		instructions[numInst][strcspn(instructions[numInst], "\r\n")] = 0;
+		numInst++;
+	}
+
+	// continue fetching instructions from array 
+	while (pc/4 < numInst) {
+		inst = fetch(instructions, numInst);
 		if (inst == 0xFFFFFFFF) {	// hard check for eof
 			break;
 		}
