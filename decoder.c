@@ -32,6 +32,7 @@ uint32_t total_clock_cycles = 0;
 uint32_t rf[32] = { 0 };
 uint32_t d_mem[32] = { 0 };
 char currentFile[100];
+int numInst = 0;
 
 uint8_t sigRegWrite = 0;
 uint8_t sigBranch = 0;
@@ -58,6 +59,10 @@ unsigned int fetch(FILE* file) {
 	char line[35];// extra char to adapt to EOL markers for Windows (so done with windows lol)
 	uint32_t inst = 0;
 	size_t len = sizeof(line);
+
+	if ((uint32_t)(pc / 4) >= (uint32_t)numInst) {
+    	return 0xFFFFFFFF;
+	}
 	
 	if(branch_target != 0) {
 		//printf("target1: %d\n", branch_target);
@@ -616,6 +621,14 @@ int main() {
 	strcpy(currentFile, filename);		// copy the file to the global for WB check
 	FILE* file = fopen(filename, "r");
 
+	char cbuf[35];
+
+	while (fgets(cbuf, sizeof(cbuf), file) != NULL) {
+		numInst++;
+	}
+
+	rewind(file);
+
 
 	// initializations depending on which file is being run
 	if (strcmp(filename, "sample_part2.txt") == 0) {
@@ -636,7 +649,7 @@ int main() {
 	}
 
 	// continue fetching instructions until eof
-	while (!feof(file)) {
+	while (1) {
 		inst = fetch(file);
 		if (inst == 0xFFFFFFFF) {	// hard check for eof
 			break;
