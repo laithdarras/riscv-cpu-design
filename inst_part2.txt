@@ -1,0 +1,6 @@
+0	jal x1, 8
+4	jal x1, 16
+8	add x10, x11, x12
+12	sub x30, x13, x10
+16	jalr x1, 0(x1)
+20	sw x30, 0(x8)

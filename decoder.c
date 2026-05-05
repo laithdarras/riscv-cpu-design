@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <string.h>
 
-unsigned int fetch(FILE* file, int branch_target);
+unsigned int fetch(FILE* file);
 void decode(unsigned int inst);
 void decode_R(unsigned int inst);
 void decode_I(unsigned int inst);
@@ -54,23 +54,29 @@ uint8_t sigALUCtrl;
 uint8_t sigALUSrc;
 } id_ex;
 
-unsigned int fetch(FILE* file, int branch_target) {
+unsigned int fetch(FILE* file) {
 	char line[35];// extra char to adapt to EOL markers for Windows (so done with windows lol)
 	uint32_t inst = 0;
 	size_t len = sizeof(line);
-	pc += 4;
-	next_pc = pc + 4;
 	
 	if(branch_target != 0) {
-		next_pc = branch_target;
+		//printf("target1: %d\n", branch_target);
+		pc = branch_target;
+	} else {
+		//printf("target2: %d\n", next_pc);
+		pc = next_pc;
 	}
 
-	if ((fgets(line, len, file)) == NULL) {
-		return 0xFFFFFFFF;
+	fseek(file, 0, SEEK_SET);
+	int curLine = 0;
+	while (fgets(line, len, file) != NULL) {
+		//printf("curLine: %d,pc: %d\n", curLine, pc);
+		if (curLine == pc/4) {
+			break;
+		}
+		curLine++;
 	}
 	line[strcspn(line, "\r\n")] = 0; 	// strip \r\n line endings
-
-	// fseek(file, 2, SEEK_CUR);//skip newline char
 
 	printf("%s\n", line);
 	printf("\n");
@@ -84,6 +90,10 @@ unsigned int fetch(FILE* file, int branch_target) {
 			inst = inst | 1;
 		}
 	}
+
+	next_pc = pc + 4;
+	pc += 4;//yes, they're the saem
+	branch_target = 0;
 	return inst;
 }
 
@@ -303,7 +313,7 @@ void decode_I(unsigned int inst) {
 			break;
 		case 0x67:
 			instName = "jalr";
-			printf("dbg JALR: rd=%d, pc=0x%x, next_pc=0x%x, imm=0x%x\n", rd, pc, next_pc, signed_imm);
+			//printf("dbg JALR: rd=%d, rs1=0x%x, pc=0x%x, next_pc=0x%x, imm=0x%x\n", rd, rf[rs1], pc, next_pc, signed_imm);
 			Execute(sigALUCtrl, sigALUSrc, rd, rf[rs1], 0, signed_imm, sigMemRead, sigMemWrite, 0x67);
 			break;
 	}
@@ -318,10 +328,6 @@ void decode_UJ(unsigned int inst) {
 	uint32_t imm = 0;
 	// uint32_t imm_uj = inst >> 12;
 	uint16_t rd = (inst >> 7) & rd_mask;
-	// imm = ((imm_uj & 0b11111111) << 12);
-	// imm += ((imm_uj & 0b100000000) << 3);
-	// imm += ((imm_uj & 0b1111111111000000000) >> 8);
-	// imm += (imm_uj & 0b10000000000000000000);
 
 	// get the four non-adjacent immediate fields for UJ format: imm[20|10:1|11|19:12]
 	uint32_t imm20 = (inst >> 31) & 0x1; 		// bit 31: imm[20]
@@ -331,8 +337,10 @@ void decode_UJ(unsigned int inst) {
 
 	// reassemble into final immediate value (imm[0] is always 0)
 	imm = (imm20 << 20) | (imm19_12 << 12) | (imm11 << 11) | imm10_1;
+	//lol
+	imm = imm << 1;
 	
-	printf("dbg JAL: rd=%d, pc=0x%x, next_pc=0x%x, imm=0x%x\n", rd, pc, next_pc, imm);
+	//printf("dbg JAL: rd=%d, pc=0x%x, next_pc=0x%x, imm=0x%x\n", rd, pc, next_pc, imm);
 	Execute(sigALUCtrl, sigALUSrc, rd, pc, 0, imm, sigMemRead, sigMemWrite, 0x6f);
 	printf("Instruction Type: UJ\n");
 	printf("Operation: jal\n");
@@ -369,6 +377,7 @@ void controlUnit(uint32_t inst) {
 	uint8_t funct7 = inst >> 25;
 	sigRegWrite = 0;
 	sigBranch = 0;
+	sigJump = 0;
 	sigMemWrite = 0;
 	sigMemToReg = 0;
 	sigMemRead = 0;
@@ -428,7 +437,6 @@ void controlUnit(uint32_t inst) {
 		sigRegWrite = 1;
 		sigALUCtrl = 2; //addition
 		sigALUSrc = 1;
-		sigBranch = 1;
 		sigJump = 1;
 		break;
 	case 0x23:
@@ -446,15 +454,9 @@ void controlUnit(uint32_t inst) {
 		//decode_UJ(inst);
 		sigRegWrite = 1;
 		sigALUCtrl = 2; //addition
-		sigBranch = 1;
 		sigJump = 1;
 		break;
 	}
-	// printf("%d\n%d\n%d\n%d\n",
-    //     sigALUCtrl,
-	// 	sigALUSrc,
-	// 	sigMemRead,
-    //     sigMemWrite);
 	return;
 }
 // Execute(sigALUCtrl, sigALUSrc, rf[rd], rf[rs1], rf[rs2], imm, sigMemRead, sigMemWrite)
@@ -496,19 +498,21 @@ void Execute(int alu_ctrl, int alu_src, int rd, int rs1, int rs2, int imm, int m
 		alu_zero = 0;
 	}
 
-	branch_target = (imm << 1) + next_pc;	// branch target calculation
-
+	if (sigBranch == 1) {
+		//printf("branch imm: %d\n", imm);
+		branch_target = (imm << 1) + next_pc;	// branch target calculation
+	} else if (sigJump == 1 && sigALUSrc == 1) {
+		branch_target = alu_result;
+	} else if (sigJump == 1) {
+		branch_target = imm + (pc - 4);//minus cause pc has already been
+	}
 
 
 	if (memrd || memwr) {
 		Mem(alu_result, rd, rs2, memrd, memwr);	// lw/sw calls Mem stage
 	} else if (sigJump == 1) {
 		int returnAddress = pc; 		// save original pc before updating
-		if (opcode == 0x67) {
-			pc = alu_result;		// // jalrL PC = rs1 + imm 
-		} else {
-			pc = pc + imm; 	// jal: PC = PC + imm
-		}
+		pc = branch_target;
 		Writeback(rd, returnAddress); 		// write original pc to rd
 	}
 	else {
@@ -633,7 +637,7 @@ int main() {
 
 	// continue fetching instructions until eof
 	while (!feof(file)) {
-		inst = fetch(file, branch_target);
+		inst = fetch(file);
 		if (inst == 0xFFFFFFFF) {	// hard check for eof
 			break;
 		}
