@@ -44,8 +44,14 @@ uint8_t sigALUSrc = 0;
 uint8_t sigJump = 0;
 
 typedef struct id_ex {
-uint32_t reg1buf;
-uint32_t reg2buf;
+uint32_t pc;
+uint32_t reg1;
+uint32_t reg2;
+uint32_t rd;
+uint32_t rs1;
+uint32_t rs2;
+uint32_t imm;
+
 uint8_t sigRegWrite;
 uint8_t sigBranch;
 uint8_t sigMemWrite;
@@ -53,13 +59,42 @@ uint8_t sigMemToReg;
 uint8_t sigMemRead;
 uint8_t sigALUCtrl;
 uint8_t sigALUSrc;
+uint8_t sigJump;
 } id_ex;
+
+typedef struct if_id {
+	uint32_t inst;
+	uint32_t pc;
+} if_id;
+
+typedef struct ex_mem {
+	uint32_t alu_result;
+	uint32_t write_data;
+	uint32_t rd;
+
+	uint8_t sigRegWrite;
+	uint8_t sigBranch;
+	uint8_t sigMemWrite;
+	uint8_t sigMemToReg;
+	uint8_t sigMemRead;
+	uint8_t sigJump;
+} ex_mem;
+
+typedef struct mem_wb {
+	uint32_t mem_data;
+	uint32_t alu_result;
+	uint32_t rd;
+
+	uint8_t sigRegWrite;
+	uint8_t sigMemToReg;
+} mem_wb;
 
 unsigned int fetch(FILE* file) {
 	char line[35];// extra char to adapt to EOL markers for Windows (so done with windows lol)
 	uint32_t inst = 0;
 	size_t len = sizeof(line);
 
+	// hard check for last inst to prevent double fetch
 	if ((uint32_t)(pc / 4) >= (uint32_t)numInst) {
     	return 0xFFFFFFFF;
 	}
